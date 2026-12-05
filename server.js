@@ -4,7 +4,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = Number.parseInt(process.env.PORT || "3000", 10);
 const DATA_FILE = process.env.HABIT_DATA_FILE || path.join(__dirname, "data.json");
 const sessions = new Map();
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -15,12 +15,9 @@ const FIXED_HABITS = [
   { id: "water", title: "Hydration", icon: "💧" },
   { id: "shower", title: "Showering", icon: "🚿" },
 ];
-// Bound request parsing so oversized JSON cannot exhaust memory on the small self-hosted server.
 app.use(express.json({ limit: "16kb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
-// Every account-data endpoint requires a random, in-memory bearer session.
-// The client never gets to choose which account an API request modifies.
 app.use("/api", (req, res, next) => {
   if (req.path === "/signup" || req.path === "/login") return next();
   const match = /^Bearer ([a-f0-9]{64})$/.exec(req.get("authorization") || "");
@@ -30,7 +27,6 @@ app.use("/api", (req, res, next) => {
     return res.status(401).json({ error: "Please log in again." });
   }
   session.expiresAt = Date.now() + SESSION_TTL_MS;
-  // Refresh insertion order so capacity eviction is least-recently-used.
   sessions.delete(match[1]);
   sessions.set(match[1], session);
   req.authenticatedUserId = session.userId;
@@ -42,7 +38,6 @@ function createSession(userId) {
   for (const [token, session] of sessions) {
     if (session.expiresAt <= now) sessions.delete(token);
   }
-  // Bound memory use even if a local demo is left running for months.
   while (sessions.size >= 5000) {
     const oldest = sessions.keys().next().value;
     if (!oldest) break;
@@ -102,24 +97,18 @@ app.post("/api/habits/toggle", (req, res) => {
   const data = readData();
   const user = data.users.find((item) => item.id === req.authenticatedUserId);
   if (!user) return res.status(404).json({ error: "User not found." });
-
   if (user.lastReset !== today()) {
     user.habits.forEach((item) => { item.doneOn = null; });
     user.lastReset = today();
   }
-
   const habit = user.habits.find((item) => item.id === habitId);
   if (!habit) return res.status(404).json({ error: "Habit not found." });
-
-  // Make this a real toggle: completing earns 10 XP; undoing completion
-  // removes the same XP and recalculates the level/progress consistently.
   const wasDone = habit.doneOn === today();
   const delta = wasDone ? -10 : 10;
   habit.doneOn = wasDone ? null : today();
   user.totalExp = Math.max(0, (Number(user.totalExp) || 0) + delta);
   user.level = Math.floor(user.totalExp / 100) + 1;
   user.exp = user.totalExp % 100;
-
   writeData(data);
   res.json({ user: safeUser(user), gained: delta });
 });
@@ -142,7 +131,13 @@ app.post("/api/logout", (req, res) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, () => console.log(`Habit Tracker running at http://localhost:${PORT}`));
+  const server = app.listen(PORT, () => {
+    const address = server.address();
+    if (typeof process.send === "function" && address && typeof address === "object") {
+      process.send({ type: "listening", port: address.port });
+    }
+    console.log(`Habit Tracker running at http://localhost:${address.port}`);
+  });
 }
 
 module.exports = { app, sessions };
