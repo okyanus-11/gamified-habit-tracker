@@ -17,7 +17,7 @@ function startServer() {
     }, 15000);
 
     server.once("message", (message) => {
-      if (!message || message.type !== "listening" || !Number.isInteger(message.port)) return;
+      if (!message || message.type !== "listening" || message.host !== "127.0.0.1" || !Number.isInteger(message.port)) return;
       clearTimeout(timeout);
       resolve(message.port);
     });
