@@ -31,6 +31,7 @@ test("desktop server reports its assigned port after it is listening", async () 
     });
 
     assert.equal(message.type, "listening");
+    assert.equal(message.host, "127.0.0.1");
     assert.ok(Number.isInteger(message.port));
     assert.ok(message.port > 0);
 
