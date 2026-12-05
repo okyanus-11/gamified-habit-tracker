@@ -131,12 +131,12 @@ app.post("/api/logout", (req, res) => {
 });
 
 if (require.main === module) {
-  const server = app.listen(PORT, () => {
+  const server = app.listen(PORT, "127.0.0.1", () => {
     const address = server.address();
     if (typeof process.send === "function" && address && typeof address === "object") {
-      process.send({ type: "listening", port: address.port });
+      process.send({ type: "listening", host: address.address, port: address.port });
     }
-    console.log(`Habit Tracker running at http://localhost:${address.port}`);
+    console.log(`Habit Tracker running at http://127.0.0.1:${address.port}`);
   });
 }
 
