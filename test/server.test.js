@@ -100,4 +100,17 @@ describe("authenticated habit API", () => {
     });
     assert.equal(afterLogout.status, 401);
   });
+  it("rejects corrupted local data without overwriting the file", async () => {
+    const corrupt = "{invalid json";
+    fs.writeFileSync(process.env.HABIT_DATA_FILE, corrupt, "utf8");
+    const response = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "test-user", password: "anything" }),
+    });
+    assert.equal(response.status, 503);
+    assert.match((await response.json()).error, /left unchanged/i);
+    assert.equal(fs.readFileSync(process.env.HABIT_DATA_FILE, "utf8"), corrupt);
+  });
+
 });
