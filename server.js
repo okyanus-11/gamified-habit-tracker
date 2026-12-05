@@ -47,7 +47,40 @@ function createSession(userId) {
   sessions.set(token, { userId, expiresAt: now + SESSION_TTL_MS });
   return token;
 }
-function readData() { if (!fs.existsSync(DATA_FILE)) return { users: [] }; return JSON.parse(fs.readFileSync(DATA_FILE, "utf8")); }
+class DataStoreError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "DataStoreError";
+  }
+}
+
+function readData() {
+  if (!fs.existsSync(DATA_FILE)) return { users: [] };
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new DataStoreError("The local habit data file contains invalid JSON.");
+    }
+    throw error;
+  }
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !Array.isArray(data.users) ||
+    data.users.some((user) =>
+      !user ||
+      typeof user !== "object" ||
+      typeof user.id !== "string" ||
+      typeof user.username !== "string" ||
+      !Array.isArray(user.habits)
+    )
+  ) {
+    throw new DataStoreError("The local habit data file has an invalid structure.");
+  }
+  return data;
+}
 function writeData(data) { const temp = `${DATA_FILE}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`; fs.writeFileSync(temp, JSON.stringify(data, null, 2), { mode: 0o600 }); fs.renameSync(temp, DATA_FILE); }
 function today() { const now = new Date(); const year = now.getFullYear(); const month = String(now.getMonth() + 1).padStart(2, "0"); const day = String(now.getDate()).padStart(2, "0"); return `${year}-${month}-${day}`; }
 function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) { return { salt, hash: crypto.scryptSync(password, salt, 64).toString("hex") }; }
@@ -128,6 +161,18 @@ app.post("/api/logout", (req, res) => {
   const match = /^Bearer ([a-f0-9]{64})$/.exec(req.get("authorization") || "");
   if (match) sessions.delete(match[1]);
   res.status(204).end();
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error instanceof DataStoreError) {
+    console.error(error.message);
+    return res.status(503).json({
+      error: "Local habit data could not be read. The file was left unchanged.",
+    });
+  }
+  console.error("Unhandled request error:", error);
+  return res.status(500).json({ error: "An unexpected server error occurred." });
 });
 
 if (require.main === module) {
