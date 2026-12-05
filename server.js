@@ -172,7 +172,13 @@ app.use((error, req, res, next) => {
     });
   }
   console.error("Unhandled request error:", error);
-  return res.status(500).json({ error: "An unexpected server error occurred." });
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599
+    ? error.status
+    : 500;
+  const message = status === 413
+    ? "Request body is too large."
+    : "An unexpected server error occurred.";
+  return res.status(status).json({ error: message });
 });
 
 if (require.main === module) {
